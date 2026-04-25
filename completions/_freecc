@@ -1,0 +1,64 @@
+#compdef freecc
+
+_freecc() {
+    local -a commands options
+
+    commands=(
+        'solo:个人项目，全自动模式（允许 push）'
+        'collab:合作项目，禁止 push（默认使用 worktree）'
+        'list:列出 freecc 创建的 worktrees'
+        'clean:清理 worktree'
+        'resume:恢复已有 worktree 的工作'
+        'uninstall:卸载 freecc'
+    )
+
+    options=(
+        '--worktree[使用 worktree 隔离]'
+        '--branch[只使用 branch，不创建 worktree]'
+        '--name[指定 worktree/branch 名称]:name:'
+        '--base[基于哪个分支]:branch:__git_branch_names'
+        '--all[清理所有 worktrees]'
+    )
+
+    _arguments -C \
+        '1:command:->command' \
+        '*:options:->options'
+
+    case "$state" in
+        command)
+            _describe 'command' commands
+            ;;
+        options)
+            case "${words[2]}" in
+                solo|collab)
+                    _arguments \
+                        '--worktree[使用 worktree 隔离]' \
+                        '--branch[只使用 branch]' \
+                        '--name[指定名称]:name:' \
+                        '--base[基于分支]:branch:__git_branch_names' \
+                        '*::claude args:'
+                    ;;
+                clean)
+                    _arguments \
+                        '--all[清理所有]' \
+                        '*:worktree:_freecc_worktrees'
+                    ;;
+                resume)
+                    _arguments \
+                        '*:worktree:_freecc_worktrees'
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+_freecc_worktrees() {
+    local worktree_dir=".freecc/worktrees"
+    if [[ -d "$worktree_dir" ]]; then
+        local -a worktrees
+        worktrees=(${worktree_dir}/*(/:t))
+        _describe 'worktree' worktrees
+    fi
+}
+
+_freecc "$@"

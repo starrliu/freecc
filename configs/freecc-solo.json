@@ -3,7 +3,12 @@
     "PreToolUse": [
       {
         "matcher": "Bash",
-        "command": ["$FREECC_HOOKS_DIR/freecc-solo-guard.sh"]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$FREECC_HOOKS_DIR/freecc-solo-guard.sh"
+          }
+        ]
       }
     ]
   },

@@ -12,135 +12,169 @@
 # Output JSON with "decision" field to control behavior.
 #
 
-set -euo pipefail
+# Don't use set -e, we need to handle errors gracefully
+set -uo pipefail
 
 # Read the tool call from stdin
-TOOL_INPUT=$(cat)
+TOOL_INPUT=$(cat 2>/dev/null || echo '{}')
 
-# Extract tool name and input
-TOOL_NAME=$(echo "$TOOL_INPUT" | jq -r '.tool_name // empty')
-TOOL_COMMAND=$(echo "$TOOL_INPUT" | jq -r '.tool_input.command // empty')
+# Try to extract command using jq, fall back to grep/sed if jq fails
+if command -v jq &>/dev/null; then
+    TOOL_NAME=$(echo "$TOOL_INPUT" | jq -r '.tool_name // empty' 2>/dev/null || echo "")
+    TOOL_COMMAND=$(echo "$TOOL_INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || echo "")
+else
+    # Fallback: extract command using grep/sed (less reliable but works without jq)
+    TOOL_NAME=$(echo "$TOOL_INPUT" | grep -o '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"tool_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/' || echo "")
+    TOOL_COMMAND=$(echo "$TOOL_INPUT" | grep -o '"command"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/' || echo "")
+fi
 
 # Only check Bash commands
 if [[ "$TOOL_NAME" != "Bash" ]]; then
-    echo '{"decision": "allow"}'
     exit 0
 fi
 
 # If no command, allow
 if [[ -z "$TOOL_COMMAND" ]]; then
-    echo '{"decision": "allow"}'
     exit 0
 fi
 
-# Function to check if command contains git push
-check_git_push() {
+# Function to check if command contains git push in any form
+# Returns 0 if git push detected (should block), 1 otherwise
+contains_git_push() {
     local cmd="$1"
 
-    # Normalize: remove extra spaces, handle various git command forms
-    # Match patterns:
-    #   git push
-    #   /usr/bin/git push
-    #   /path/to/git push
-    #   command git push
-    #   env git push
-    #   $(which git) push  (after expansion would be /path/to/git push)
-    #   git -C /path push
-    #   git --git-dir=/path push
-    #   etc.
+    # Unescape JSON escapes for better matching
+    local unescaped
+    unescaped=$(echo "$cmd" | sed 's/\\"/"/g; s/\\\\/\\/g; s/\\n/\n/g; s/\\\$/$/g' 2>/dev/null || echo "$cmd")
 
-    # Pattern 1: Direct "git push" or "git ... push" with options before push
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)(git|/[^ ]*git)\s+([^ ]*\s+)*push(\s|$|;|&|\|)'; then
-        return 0  # Found git push
-    fi
-
-    # Pattern 2: Command wrappers like "command git", "env git", etc.
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)(command|env|exec|eval)\s+.*git\s+([^ ]*\s+)*push(\s|$|;|&|\|)'; then
+    # Pattern 1: Direct git push (with or without path, with or without quotes)
+    # Matches: git push, /usr/bin/git push, /path/to/git push, "git" push, 'git' push
+    if echo "$unescaped" | grep -qiE '(^|[;&|`$(){}[:space:]/])["'\''\\]*g["'\''\\]*i["'\''\\]*t["'\''\\]*\s+([^;&|]*\s+)*push(\s|$|;|&|\||`)'; then
         return 0
     fi
 
-    # Pattern 3: Variable expansion that might contain git
-    # This is harder to catch, but we can flag suspicious patterns
-    if echo "$cmd" | grep -qE '\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\s+push(\s|$|;|&|\|)'; then
-        return 0  # Suspicious variable before push
-    fi
-
-    # Pattern 4: Subshell or command substitution with push
-    if echo "$cmd" | grep -qE '\$\([^)]*git[^)]*\)\s+push(\s|$|;|&|\|)'; then
+    # Pattern 2: Absolute path to git
+    if echo "$unescaped" | grep -qiE '/[^ ]*git\s+([^;&|]*\s+)*push(\s|$|;|&|\||`)'; then
         return 0
     fi
 
-    # Pattern 5: Backtick command substitution
-    if echo "$cmd" | grep -qE '`[^`]*git[^`]*`\s+push(\s|$|;|&|\|)'; then
+    # Pattern 3: Command wrappers
+    # Matches: command git push, env git push, exec git push
+    if echo "$unescaped" | grep -qiE '(command|env|exec)\s+[^ ]*git\s+([^;&|]*\s+)*push(\s|$|;|&|\||`)'; then
         return 0
     fi
 
-    return 1  # No git push found
-}
-
-# Check for git push patterns
-if check_git_push "$TOOL_COMMAND"; then
-    # Block the command
-    echo '{"decision": "deny", "reason": "freecc collab mode: git push is not allowed. Review your changes and push manually."}'
-    exit 2
-fi
-
-# Check for other dangerous patterns (shared with solo mode)
-check_dangerous_patterns() {
-    local cmd="$1"
-
-    # rm -rf . or rm -rf *
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)rm\s+(-[^ ]*\s+)*-r[^ ]*f[^ ]*\s+(\.|/\*|\*)(\s|$|;|&|\|)'; then
-        echo "rm -rf with dangerous target"
+    # Pattern 4: Subshell execution - more permissive matching
+    # Matches: bash -c "git push", sh -c 'git push', eval "git push", bash -c 'anything with push'
+    if echo "$unescaped" | grep -qiE '(bash|sh|zsh)\s+(-[^ ]*\s+)*["\x27]' && echo "$unescaped" | grep -qiE 'push'; then
         return 0
     fi
 
-    # git reset --hard
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)(git|/[^ ]*git)\s+([^ ]*\s+)*reset\s+--hard'; then
-        echo "git reset --hard"
+    # Pattern 5: eval with push
+    if echo "$unescaped" | grep -qiE '^eval\s' && echo "$unescaped" | grep -qiE 'push'; then
+        return 0
+    fi
+    if echo "$unescaped" | grep -qiE '[;&|]\s*eval\s' && echo "$unescaped" | grep -qiE 'push'; then
         return 0
     fi
 
-    # git clean -fd
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)(git|/[^ ]*git)\s+([^ ]*\s+)*clean\s+-[^ ]*f[^ ]*d'; then
-        echo "git clean -fd"
+    # Pattern 6: Pipe to shell with push anywhere in command
+    # Matches: echo "git push" | bash, ... | sh
+    if echo "$unescaped" | grep -qiE '\|\s*(bash|sh|zsh)(\s|$|;|&|\|)' && echo "$unescaped" | grep -qiE 'push'; then
         return 0
     fi
 
-    # git checkout -- .
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)(git|/[^ ]*git)\s+([^ ]*\s+)*checkout\s+--\s+\.(\s|$|;|&|\|)'; then
-        echo "git checkout -- ."
+    # Pattern 7: Variable expansion that might contain git
+    # Matches: $GIT push, ${GIT} push, $(which git) push
+    if echo "$unescaped" | grep -qiE '(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$\([^)]*\))\s+push(\s|$|;|&|\||`)'; then
         return 0
     fi
 
-    # rm on .git
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)rm\s+[^|;]*\.git'; then
-        echo "rm targeting .git"
+    # Pattern 8: IFS tricks
+    # Matches: git${IFS}push, git$IFS push
+    if echo "$unescaped" | grep -qiE 'git\$\{?IFS\}?\s*push'; then
         return 0
     fi
 
-    # git filter-branch
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)(git|/[^ ]*git)\s+([^ ]*\s+)*filter-branch'; then
-        echo "git filter-branch"
+    # Pattern 9: Here-doc or here-string to shell
+    if echo "$unescaped" | grep -qiE '<<<.*push' || echo "$unescaped" | grep -qiE '<<.*push'; then
         return 0
     fi
 
-    # git push --force or git push --delete (for solo mode, but also checked in collab)
-    if echo "$cmd" | grep -qE '(^|[;&|]|\s)(git|/[^ ]*git)\s+([^ ]*\s+)*push\s+[^|;]*--(force|delete)'; then
-        echo "git push with --force or --delete"
+    # Pattern 10: xargs with git and push
+    if echo "$unescaped" | grep -qiE 'xargs' && echo "$unescaped" | grep -qiE 'git' && echo "$unescaped" | grep -qiE 'push'; then
+        return 0
+    fi
+
+    # Pattern 11: Any quoted git followed by push
+    if echo "$unescaped" | grep -qiE '["'\'']["'\'']*git["'\'']["'\'']*\s+.*push'; then
+        return 0
+    fi
+
+    # Pattern 12: Escaped characters in git
+    if echo "$unescaped" | grep -qiE 'g\\i\\?t\s+.*push|gi\\t\s+.*push|g\\it\s+.*push'; then
         return 0
     fi
 
     return 1
 }
 
-# Check for dangerous patterns
-dangerous_reason=""
-if dangerous_reason=$(check_dangerous_patterns "$TOOL_COMMAND" 2>/dev/null); then
-    echo "{\"decision\": \"deny\", \"reason\": \"freecc: Blocked dangerous command: $dangerous_reason\"}"
-    exit 2
+# Check for git push patterns
+if contains_git_push "$TOOL_COMMAND"; then
+    cat << 'ENDJSON'
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"freecc collab mode: git push is not allowed. Review your changes and push manually."}}
+ENDJSON
+    exit 0
 fi
 
-# Allow the command
-echo '{"decision": "allow"}'
+# Check for other dangerous patterns
+check_dangerous() {
+    local cmd="$1"
+
+    # rm -rf dangerous targets
+    if echo "$cmd" | grep -qE 'rm\s+(-[^ ]*\s+)*.*-r.*-f.*\s+(\.|/\*|\*|/)(\s|$|;|&|\|)'; then
+        echo "rm -rf with dangerous target"
+        return 0
+    fi
+    if echo "$cmd" | grep -qE 'rm\s+(-[^ ]*\s+)*.*-f.*-r.*\s+(\.|/\*|\*|/)(\s|$|;|&|\|)'; then
+        echo "rm -rf with dangerous target"
+        return 0
+    fi
+
+    # git reset --hard
+    if echo "$cmd" | grep -qiE '(^|[;&|]|\s|/)[^ ]*git[^ ]*\s+.*reset.*--hard'; then
+        echo "git reset --hard"
+        return 0
+    fi
+
+    # git clean -fd
+    if echo "$cmd" | grep -qiE '(^|[;&|]|\s|/)[^ ]*git[^ ]*\s+.*clean.*-[^ ]*f'; then
+        echo "git clean -f"
+        return 0
+    fi
+
+    # rm .git
+    if echo "$cmd" | grep -qE 'rm\s+.*\.git'; then
+        echo "rm .git"
+        return 0
+    fi
+
+    # git filter-branch
+    if echo "$cmd" | grep -qiE '(^|[;&|]|\s|/)[^ ]*git[^ ]*\s+.*filter-branch'; then
+        echo "git filter-branch"
+        return 0
+    fi
+
+    return 1
+}
+
+reason=""
+if reason=$(check_dangerous "$TOOL_COMMAND"); then
+    cat << ENDJSON
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"freecc: Blocked dangerous command: $reason"}}
+ENDJSON
+    exit 0
+fi
+
+# Allow the command (exit 0 with no output means allow)
 exit 0

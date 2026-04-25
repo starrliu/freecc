@@ -444,7 +444,56 @@ clean_single_worktree() {
 
     echo -e "${GREEN}✅ 已清理: $name${NC}"
 }
-cmd_resume() { echo "resume: not yet implemented"; }
+cmd_resume() {
+    if [[ $# -eq 0 ]]; then
+        echo -e "${RED}Error: Please specify a worktree name${NC}" >&2
+        echo "Usage: freecc resume <name> [claude args...]"
+        echo ""
+        echo "Available worktrees:"
+        cmd_list
+        exit 1
+    fi
+
+    local name="$1"
+    shift
+
+    local worktree_path=".freecc/worktrees/$name"
+
+    if [[ ! -d "$worktree_path" ]]; then
+        echo -e "${RED}Error: Worktree '$name' not found${NC}" >&2
+        echo ""
+        echo "Available worktrees:"
+        cmd_list
+        exit 1
+    fi
+
+    # Determine which profile was used (check if push is allowed by looking at branch prefix)
+    # For now, default to collab since that's the typical resume case
+    local config_file="${FREECC_CONFIG_DIR}/freecc-collab.json"
+
+    cd "$worktree_path"
+
+    echo -e "${GREEN}🔄 Resuming in worktree: $name${NC}"
+    echo -e "${BLUE}🌿 Branch: freecc/$name${NC}"
+    echo ""
+
+    CURRENT_WORKTREE_NAME="$name"
+
+    # Run claude
+    claude --settings "$config_file" "$@"
+    local exit_code=$?
+
+    # Show next steps
+    echo ""
+    echo -e "${GREEN}✅ 完成！${NC}"
+    echo ""
+    echo "下一步:"
+    echo "  git diff main"
+    echo "  git push origin freecc/$name"
+    echo "  freecc clean $name"
+
+    exit $exit_code
+}
 cmd_uninstall() { echo "uninstall: not yet implemented"; }
 
 main "$@"

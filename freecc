@@ -310,7 +310,45 @@ cmd_collab() {
 
     exit $exit_code
 }
-cmd_list() { echo "list: not yet implemented"; }
+cmd_list() {
+    # Check if we're in a git repo
+    if ! git rev-parse --git-dir > /dev/null 2>&1; then
+        echo -e "${RED}Error: Not in a git repository${NC}" >&2
+        exit 1
+    fi
+
+    local worktree_dir=".freecc/worktrees"
+
+    if [[ ! -d "$worktree_dir" ]]; then
+        echo "No freecc worktrees found."
+        exit 0
+    fi
+
+    # Header
+    printf "  %-20s %-25s %s\n" "NAME" "BRANCH" "PATH"
+    printf "  %-20s %-25s %s\n" "----" "------" "----"
+
+    # List worktrees
+    local found=false
+    for dir in "$worktree_dir"/*/; do
+        if [[ -d "$dir" ]]; then
+            found=true
+            local name=$(basename "$dir")
+            local branch="freecc/$name"
+
+            # Check if branch exists
+            if git show-ref --verify --quiet "refs/heads/$branch" 2>/dev/null; then
+                printf "  %-20s %-25s %s\n" "$name" "$branch" "$dir"
+            else
+                printf "  %-20s %-25s %s\n" "$name" "(branch deleted)" "$dir"
+            fi
+        fi
+    done
+
+    if [[ "$found" == false ]]; then
+        echo "No freecc worktrees found."
+    fi
+}
 cmd_clean() { echo "clean: not yet implemented"; }
 cmd_resume() { echo "resume: not yet implemented"; }
 cmd_uninstall() { echo "uninstall: not yet implemented"; }

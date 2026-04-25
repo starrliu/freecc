@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(rm -rf .)",
+      "Bash(rm -rf *)",
+      "Bash(rm *.git*)",
+      "Bash(rm -rf *.git*)",
+      "Bash(git reset --hard*)",
+      "Bash(git checkout -- .)",
+      "Bash(git clean -fd*)",
+      "Bash(git branch -D *)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * --delete*)",
+      "Bash(git remote add *)",
+      "Bash(git remote set-url *)",
+      "Bash(git filter-branch*)",
+      "Bash(docker run * -v /:/host*)",
+      "Bash(docker run * --privileged*)",
+      "Bash(docker run * -v ~/*)",
+      "Bash(docker * /var/run/docker.sock*)",
+      "Edit(.env)",
+      "Edit(.env.*)",
+      "Edit(*.pem)",
+      "Edit(*.key)",
+      "Read(//*/.ssh/**)",
+      "Read(//*/.aws/**)",
+      "Read(//*/.gnupg/**)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "filesystem": {
+      "denyRead": ["~/"],
+      "allowRead": ["."]
+    }
+  }
+}

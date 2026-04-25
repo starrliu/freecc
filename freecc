@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+#
+# freecc - Free Claude CLI
+# A wrapper for Claude Code with pre-configured safety profiles
+#
+# Usage: freecc <command> [options] [--] [claude args...]
+#
+
+set -euo pipefail
+
+VERSION="0.1.0"
+FREECC_CONFIG_DIR="${FREECC_CONFIG_DIR:-$HOME/.claude}"
+
+# Colors (disabled if not a terminal)
+if [[ -t 1 ]]; then
+    RED='\033[0;31m'
+    GREEN='\033[0;32m'
+    YELLOW='\033[0;33m'
+    BLUE='\033[0;34m'
+    NC='\033[0m' # No Color
+else
+    RED='' GREEN='' YELLOW='' BLUE='' NC=''
+fi
+
+usage() {
+    cat << EOF
+freecc v${VERSION} - Free Claude CLI
+
+Usage: freecc <command> [options] [--] [claude args...]
+
+Commands:
+  solo              Run in solo mode (allows push)
+  collab            Run in collab mode (no push, uses worktree by default)
+  list              List freecc-created worktrees
+  clean [name]      Clean up worktree(s)
+  resume <name>     Resume work in existing worktree
+  uninstall         Uninstall freecc
+
+Options (solo/collab):
+  --worktree        Use worktree isolation (default for collab)
+  --branch          Use branch only, no worktree
+  --name <name>     Specify worktree/branch name
+  --base <branch>   Base branch (default: current branch)
+
+Examples:
+  freecc solo                           # Interactive solo mode
+  freecc solo -p "refactor utils"       # Solo with prompt
+  freecc collab --name feat -- -p "..." # Collab with named worktree
+  freecc list                           # List worktrees
+  freecc clean feat                     # Clean specific worktree
+
+All arguments after '--' are passed directly to claude.
+EOF
+}
+
+main() {
+    if [[ $# -eq 0 ]]; then
+        usage
+        exit 1
+    fi
+
+    local cmd="$1"
+    shift
+
+    case "$cmd" in
+        solo)
+            cmd_solo "$@"
+            ;;
+        collab)
+            cmd_collab "$@"
+            ;;
+        list)
+            cmd_list "$@"
+            ;;
+        clean)
+            cmd_clean "$@"
+            ;;
+        resume)
+            cmd_resume "$@"
+            ;;
+        uninstall)
+            cmd_uninstall "$@"
+            ;;
+        -h|--help|help)
+            usage
+            exit 0
+            ;;
+        -v|--version|version)
+            echo "freecc v${VERSION}"
+            exit 0
+            ;;
+        *)
+            echo -e "${RED}Error: Unknown command '$cmd'${NC}" >&2
+            usage
+            exit 1
+            ;;
+    esac
+}
+
+# Placeholder functions - will be implemented in subsequent tasks
+cmd_solo() { echo "solo: not yet implemented"; }
+cmd_collab() { echo "collab: not yet implemented"; }
+cmd_list() { echo "list: not yet implemented"; }
+cmd_clean() { echo "clean: not yet implemented"; }
+cmd_resume() { echo "resume: not yet implemented"; }
+cmd_uninstall() { echo "uninstall: not yet implemented"; }
+
+main "$@"

@@ -349,7 +349,101 @@ cmd_list() {
         echo "No freecc worktrees found."
     fi
 }
-cmd_clean() { echo "clean: not yet implemented"; }
+cmd_clean() {
+    # Check if we're in a git repo
+    if ! git rev-parse --git-dir > /dev/null 2>&1; then
+        echo -e "${RED}Error: Not in a git repository${NC}" >&2
+        exit 1
+    fi
+
+    local worktree_dir=".freecc/worktrees"
+    local clean_all=false
+    local target_name=""
+
+    # Parse arguments
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --all)
+                clean_all=true
+                shift
+                ;;
+            *)
+                target_name="$1"
+                shift
+                ;;
+        esac
+    done
+
+    if [[ ! -d "$worktree_dir" ]]; then
+        echo "No freecc worktrees found."
+        exit 0
+    fi
+
+    if [[ "$clean_all" == true ]]; then
+        # Clean all worktrees
+        echo -e "${YELLOW}This will remove all freecc worktrees.${NC}"
+        read -p "确认? [y/N] " -n 1 -r
+        echo
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            echo "Cancelled."
+            exit 0
+        fi
+
+        for dir in "$worktree_dir"/*/; do
+            if [[ -d "$dir" ]]; then
+                local name=$(basename "$dir")
+                clean_single_worktree "$name"
+            fi
+        done
+    elif [[ -n "$target_name" ]]; then
+        # Clean specific worktree
+        if [[ ! -d "$worktree_dir/$target_name" ]]; then
+            echo -e "${RED}Error: Worktree '$target_name' not found${NC}" >&2
+            exit 1
+        fi
+
+        echo "删除 worktree: $worktree_dir/$target_name"
+        echo "删除分支: freecc/$target_name"
+        read -p "确认? [y/N] " -n 1 -r
+        echo
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            echo "Cancelled."
+            exit 0
+        fi
+
+        clean_single_worktree "$target_name"
+    else
+        # Interactive selection
+        echo "Available worktrees:"
+        cmd_list
+        echo ""
+        read -p "Enter name to clean (or 'all'): " target_name
+
+        if [[ "$target_name" == "all" ]]; then
+            cmd_clean --all
+        elif [[ -n "$target_name" ]]; then
+            cmd_clean "$target_name"
+        fi
+    fi
+}
+
+clean_single_worktree() {
+    local name="$1"
+    local worktree_path=".freecc/worktrees/$name"
+    local branch_name="freecc/$name"
+
+    # Remove worktree
+    if [[ -d "$worktree_path" ]]; then
+        git worktree remove "$worktree_path" --force 2>/dev/null || rm -rf "$worktree_path"
+    fi
+
+    # Remove branch
+    if git show-ref --verify --quiet "refs/heads/$branch_name" 2>/dev/null; then
+        git branch -D "$branch_name" 2>/dev/null || true
+    fi
+
+    echo -e "${GREEN}✅ 已清理: $name${NC}"
+}
 cmd_resume() { echo "resume: not yet implemented"; }
 cmd_uninstall() { echo "uninstall: not yet implemented"; }
 

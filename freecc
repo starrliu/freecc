@@ -269,7 +269,47 @@ cmd_solo() {
     # Run claude with solo config
     exec claude --settings "$config_file" "${CLAUDE_ARGS[@]}"
 }
-cmd_collab() { echo "collab: not yet implemented"; }
+cmd_collab() {
+    parse_freecc_args "$@"
+
+    local config_file="${FREECC_CONFIG_DIR}/freecc-collab.json"
+
+    if [[ ! -f "$config_file" ]]; then
+        echo -e "${RED}Error: Collab config not found at $config_file${NC}" >&2
+        echo "Run 'freecc' from the installation directory or reinstall." >&2
+        exit 1
+    fi
+
+    # Collab defaults to worktree unless --branch is specified
+    if [[ "$USE_BRANCH" == true ]]; then
+        setup_branch "collab"
+    else
+        setup_worktree "collab"
+    fi
+
+    echo -e "${GREEN}🔒 Collab 模式${NC}"
+    echo -e "${BLUE}⚡ 全自动执行，禁止 push${NC}"
+    echo -e "${BLUE}🔒 Sandbox 已启用${NC}"
+    echo ""
+
+    # Run claude with collab config
+    claude --settings "$config_file" "${CLAUDE_ARGS[@]}"
+    local exit_code=$?
+
+    # Show next steps after claude exits
+    if [[ -n "${CURRENT_WORKTREE_NAME:-}" ]]; then
+        echo ""
+        echo -e "${GREEN}✅ 完成！${NC}"
+        echo ""
+        echo "下一步:"
+        echo "  cd .freecc/worktrees/${CURRENT_WORKTREE_NAME}"
+        echo "  git diff main"
+        echo "  git push origin freecc/${CURRENT_WORKTREE_NAME}"
+        echo "  freecc clean ${CURRENT_WORKTREE_NAME}"
+    fi
+
+    exit $exit_code
+}
 cmd_list() { echo "list: not yet implemented"; }
 cmd_clean() { echo "clean: not yet implemented"; }
 cmd_resume() { echo "resume: not yet implemented"; }

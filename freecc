@@ -267,7 +267,7 @@ cmd_solo() {
     echo ""
 
     # Run claude with solo config
-    exec claude --settings "$config_file" "${CLAUDE_ARGS[@]}"
+    exec claude --dangerously-skip-permissions --settings "$config_file" "${CLAUDE_ARGS[@]}"
 }
 cmd_collab() {
     parse_freecc_args "$@"
@@ -293,7 +293,7 @@ cmd_collab() {
     echo ""
 
     # Run claude with collab config
-    claude --settings "$config_file" "${CLAUDE_ARGS[@]}"
+    claude --dangerously-skip-permissions --settings "$config_file" "${CLAUDE_ARGS[@]}"
     local exit_code=$?
 
     # Show next steps after claude exits
@@ -480,7 +480,7 @@ cmd_resume() {
     CURRENT_WORKTREE_NAME="$name"
 
     # Run claude
-    claude --settings "$config_file" "$@"
+    claude --dangerously-skip-permissions --settings "$config_file" "$@"
     local exit_code=$?
 
     # Show next steps

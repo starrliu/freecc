@@ -494,6 +494,34 @@ cmd_resume() {
 
     exit $exit_code
 }
-cmd_uninstall() { echo "uninstall: not yet implemented"; }
+cmd_uninstall() {
+    echo -e "${YELLOW}This will remove:${NC}"
+    echo "  - ~/.local/bin/freecc"
+    echo "  - ~/.claude/freecc-solo.json"
+    echo "  - ~/.claude/freecc-collab.json"
+    echo "  - ~/.local/share/bash-completion/completions/freecc"
+    echo "  - ~/.zfunc/_freecc"
+    echo ""
+    echo -e "${YELLOW}Note: .bashrc/.zshrc modifications need manual cleanup${NC}"
+    echo ""
+    read -p "确认卸载? [y/N] " -n 1 -r
+    echo
+
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        echo "Cancelled."
+        exit 0
+    fi
+
+    # Remove files
+    rm -f "$HOME/.local/bin/freecc"
+    rm -f "$HOME/.claude/freecc-solo.json"
+    rm -f "$HOME/.claude/freecc-collab.json"
+    rm -f "$HOME/.local/share/bash-completion/completions/freecc"
+    rm -f "$HOME/.zfunc/_freecc"
+
+    echo -e "${GREEN}✅ freecc 已卸载${NC}"
+    echo ""
+    echo "如需完全清理，请手动移除 .bashrc/.zshrc 中的 freecc 相关配置。"
+}
 
 main "$@"

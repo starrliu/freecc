@@ -212,6 +212,49 @@ freecc 是 Claude Code 的轻量包装器：
 
 配置文件使用 Claude Code 的 `permissions.deny` 和 `sandbox` 功能，无需修改 Claude Code 本身。
 
+### 深度防护：PreToolUse Hooks
+
+Claude 是一个强大的 AI，它会尝试各种方式完成你的请求。我们发现 Claude Code 的 `permissions.deny` 规则使用简单的通配符匹配，**很容易被绕过**。
+
+例如，当我们配置 `Bash(git push *)` 来禁止 push 时，Claude 可以轻松绕过：
+
+```bash
+# 这些命令都能绕过 "Bash(git push *)" 规则：
+/usr/bin/git push origin main     # 使用绝对路径
+command git push                   # 使用 shell builtin
+git -C /path/to/repo push         # 使用 -C 参数指定目录
+env git push origin main          # 使用 env 命令
+```
+
+为了解决这个问题，freecc 使用 **PreToolUse Hooks** 作为第二道防线：
+
+```
+用户请求 → Claude 生成 Bash 命令
+                ↓
+        ┌─────────────────────┐
+        │   PreToolUse Hook   │  ← 正则表达式检测所有变体
+        │   freecc-*-guard.sh │
+        └─────────────────────┘
+                ↓
+          检测到危险命令？
+           ↓是        ↓否
+         拦截       继续执行
+```
+
+Hook 使用正则表达式匹配，可以捕获各种绕过尝试：
+
+```bash
+# 以下所有形式都会被 Hook 拦截：
+git push origin main
+/usr/bin/git push origin main
+command git push
+git -C /repo push origin main
+git status && git push           # 复合命令
+$GIT push                        # 变量替换
+```
+
+这样即使 Claude 很"聪明"地尝试绕过规则，也会被 Hook 拦截。
+
 ## 卸载
 
 ```bash
@@ -222,6 +265,7 @@ freecc uninstall
 - `~/.local/bin/freecc`
 - `~/.claude/freecc-solo.json`
 - `~/.claude/freecc-collab.json`
+- `~/.claude/freecc-hooks/`
 - Shell 自动补全文件
 
 **注意**：`.bashrc`/`.zshrc` 中的 PATH 配置需手动清理。

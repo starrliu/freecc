@@ -22,6 +22,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Installation paths
 BIN_DIR="$HOME/.local/bin"
 CLAUDE_DIR="$HOME/.claude"
+HOOKS_DIR="$HOME/.claude/freecc-hooks"
 BASH_COMPLETION_DIR="$HOME/.local/share/bash-completion/completions"
 ZSH_COMPLETION_DIR="$HOME/.zfunc"
 
@@ -31,6 +32,7 @@ echo ""
 # Create directories
 mkdir -p "$BIN_DIR"
 mkdir -p "$CLAUDE_DIR"
+mkdir -p "$HOOKS_DIR"
 mkdir -p "$BASH_COMPLETION_DIR"
 mkdir -p "$ZSH_COMPLETION_DIR"
 
@@ -43,6 +45,12 @@ echo -e "${GREEN}✓${NC} Installed freecc to $BIN_DIR/freecc"
 cp "$SCRIPT_DIR/configs/freecc-solo.json" "$CLAUDE_DIR/"
 cp "$SCRIPT_DIR/configs/freecc-collab.json" "$CLAUDE_DIR/"
 echo -e "${GREEN}✓${NC} Installed configs to $CLAUDE_DIR/"
+
+# Copy hooks
+cp "$SCRIPT_DIR/hooks/freecc-solo-guard.sh" "$HOOKS_DIR/"
+cp "$SCRIPT_DIR/hooks/freecc-collab-guard.sh" "$HOOKS_DIR/"
+chmod +x "$HOOKS_DIR"/*.sh
+echo -e "${GREEN}✓${NC} Installed hooks to $HOOKS_DIR/"
 
 # Copy completions
 cp "$SCRIPT_DIR/completions/freecc.bash" "$BASH_COMPLETION_DIR/freecc"

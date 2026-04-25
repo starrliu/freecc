@@ -10,6 +10,8 @@ set -euo pipefail
 
 VERSION="0.1.0"
 FREECC_CONFIG_DIR="${FREECC_CONFIG_DIR:-$HOME/.claude}"
+FREECC_HOOKS_DIR="${FREECC_HOOKS_DIR:-$HOME/.claude/freecc-hooks}"
+export FREECC_HOOKS_DIR
 CURRENT_WORKTREE_NAME=""
 
 # Colors (disabled if not a terminal)
@@ -499,6 +501,7 @@ cmd_uninstall() {
     echo "  - ~/.local/bin/freecc"
     echo "  - ~/.claude/freecc-solo.json"
     echo "  - ~/.claude/freecc-collab.json"
+    echo "  - ~/.claude/freecc-hooks/"
     echo "  - ~/.local/share/bash-completion/completions/freecc"
     echo "  - ~/.zfunc/_freecc"
     echo ""
@@ -516,6 +519,7 @@ cmd_uninstall() {
     rm -f "$HOME/.local/bin/freecc"
     rm -f "$HOME/.claude/freecc-solo.json"
     rm -f "$HOME/.claude/freecc-collab.json"
+    rm -rf "$HOME/.claude/freecc-hooks"
     rm -f "$HOME/.local/share/bash-completion/completions/freecc"
     rm -f "$HOME/.zfunc/_freecc"
 

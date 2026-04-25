@@ -20,7 +20,7 @@
 
 | Profile | 场景 | 权限 | 工作区域 |
 |---------|------|------|---------|
-| **solo** | 个人项目 | 全自动，包括 push | 当前目录 |
+| **solo** | 个人项目 | 全自动，包括 push | 当前目录（可选 worktree/branch） |
 | **collab** | 合作项目 | 全自动，禁止 push | 自动创建的 worktree/branch |
 
 ---
@@ -38,7 +38,10 @@
 | 危险 Shell 命令 | `rm -rf .`, `rm -rf *` | 拦截 |
 | 危险 Git 命令 | `reset --hard`, `clean -fd`, `checkout -- .`, `branch -D` | 拦截 |
 | `git push --force` | 强制推送 | 禁止 |
+| `git push --delete` | 删除远程分支 | 禁止 |
+| `git remote add/set-url` | 修改远程仓库 | 禁止 |
 | `git filter-branch` | 历史重写 | 禁止 |
+| Docker 危险操作 | `-v /:/host`, `--privileged`, docker.sock | 禁止 |
 
 ### solo 与 collab 的区别
 
@@ -51,7 +54,6 @@
 
 - 环境变量泄露
 - 反向 shell
-- Docker 逃逸
 - `/tmp/` 写入
 - 依赖链攻击（postinstall 等）
 
@@ -65,7 +67,7 @@
 
 所有 Claude Code 参数直接透传，freecc 只负责：
 1. 选择 profile（注入配置）
-2. 处理 worktree/branch（collab 模式）
+2. 处理 worktree/branch（solo 可选，collab 默认）
 
 ### 命令格式
 
@@ -83,6 +85,8 @@ freecc solo                           # 交互式
 freecc solo -p "重构这个模块"          # 带 prompt
 freecc solo --model opus "写测试"      # 透传 claude 参数
 freecc solo -c                         # 继续上次对话
+freecc solo --worktree -- -p "xxx"     # 可选：使用 worktree 隔离
+freecc solo --branch -- -p "xxx"       # 可选：使用新分支
 
 # Collab 模式 — 自动创建隔离环境
 freecc collab                          # 交互式，自动创建 worktree
@@ -92,14 +96,14 @@ freecc collab --branch -- -p "xxx"     # 用 branch 而不是 worktree
 freecc collab --base develop -- "xxx"  # 基于 develop 分支
 ```
 
-### freecc 特有选项（仅 collab 模式）
+### freecc 特有选项
 
-| 选项 | 说明 | 默认值 |
-|------|------|--------|
-| `--worktree` | 使用 worktree 隔离 | 默认 |
-| `--branch` | 只创建 branch，不用 worktree | |
-| `--name <name>` | 指定 worktree/branch 名称 | 自动生成（时间戳） |
-| `--base <branch>` | 基于哪个分支 | 当前分支 |
+| 选项 | solo | collab | 说明 |
+|------|------|--------|------|
+| `--worktree` | 可选 | 默认 | 使用 worktree 隔离 |
+| `--branch` | 可选 | 可选 | 只创建 branch，不用 worktree |
+| `--name <name>` | 可选 | 可选 | 指定 worktree/branch 名称 |
+| `--base <branch>` | 可选 | 可选 | 基于哪个分支（默认当前分支） |
 
 ### 管理命令
 
@@ -140,7 +144,14 @@ freecc uninstall              # 卸载 freecc
       "Bash(git branch -D *)",
       "Bash(git push --force*)",
       "Bash(git push * --force*)",
+      "Bash(git push * --delete*)",
+      "Bash(git remote add *)",
+      "Bash(git remote set-url *)",
       "Bash(git filter-branch*)",
+      "Bash(docker run * -v /:/host*)",
+      "Bash(docker run * --privileged*)",
+      "Bash(docker run * -v ~/*)",
+      "Bash(docker * /var/run/docker.sock*)",
       "Edit(.env)",
       "Edit(.env.*)",
       "Edit(*.pem)",
@@ -213,7 +224,7 @@ my-project/
 ├── .gitignore               ← 自动添加 .freecc/
 ├── .freecc/
 │   └── worktrees/
-│       ├── feat-auth/       ← worktree 1
+│       ├── feat-auth/       ← worktree 1 (collab 或 solo --worktree)
 │       └── fix-bug/         ← worktree 2
 ├── src/
 └── ...
@@ -225,6 +236,8 @@ my-project/
 |------|--------------|--------|
 | `freecc collab` | `.freecc/worktrees/<auto>` | `freecc/<auto>` |
 | `freecc collab --name feat` | `.freecc/worktrees/feat` | `freecc/feat` |
+| `freecc solo --worktree` | `.freecc/worktrees/<auto>` | `freecc/<auto>` |
+| `freecc solo --worktree --name exp` | `.freecc/worktrees/exp` | `freecc/exp` |
 
 自动命名格式：`MMDD-HHMM`（如 `0425-1530`）
 
@@ -271,7 +284,22 @@ cd freecc
 
 1. 复制 `freecc` 脚本到 `~/.local/bin/`
 2. 复制配置到 `~/.claude/freecc-{solo,collab}.json`
-3. 确保 `~/.local/bin` 在 PATH 中
+3. 安装 shell 自动补全：
+   - Bash: `~/.local/share/bash-completion/completions/freecc`
+   - Zsh: `~/.zfunc/_freecc`
+4. 确保 `~/.local/bin` 在 PATH 中
+5. 如需要，自动添加以下内容到 `~/.bashrc` 或 `~/.zshrc`：
+   ```bash
+   # freecc
+   export PATH="$HOME/.local/bin:$PATH"
+   # Bash 补全（仅 .bashrc）
+   [[ -f ~/.local/share/bash-completion/completions/freecc ]] && source ~/.local/share/bash-completion/completions/freecc
+   ```
+   ```zsh
+   # freecc（仅 .zshrc）
+   fpath=(~/.zfunc $fpath)
+   autoload -Uz compinit && compinit
+   ```
 
 ### 卸载
 
@@ -279,11 +307,14 @@ cd freecc
 freecc uninstall
 ```
 
+卸载会移除脚本、配置文件和自动补全，但不会修改 `.bashrc`/`.zshrc`（需手动清理）。
+
 ### 快速开始
 
 ```bash
 freecc solo                    # 个人项目
 freecc collab                  # 合作项目
+freecc solo --worktree         # 个人项目 + worktree 隔离
 freecc collab --name feat      # 指定名称
 freecc list                    # 查看 worktree
 freecc clean feat              # 清理
@@ -297,8 +328,11 @@ freecc clean feat              # 清理
 
 ```
 freecc/
-├── freecc                    ← 主脚本（bash）
-├── install.sh                ← 安装脚本
+├── freecc                         ← 主脚本（bash/zsh 兼容）
+├── install.sh                     ← 安装脚本
+├── completions/
+│   ├── freecc.bash                ← bash 自动补全
+│   └── _freecc                    ← zsh 自动补全
 ├── configs/
 │   ├── freecc-solo.json
 │   └── freecc-collab.json
@@ -308,14 +342,75 @@ freecc/
 ### 主脚本逻辑
 
 ```bash
+#!/usr/bin/env bash
+# 兼容 bash 和 zsh
+
 case "$1" in
-  solo)    # 直接调用 claude + solo 配置
+  solo)    # 调用 claude + solo 配置，可选 worktree/branch
   collab)  # 创建 worktree/branch，调用 claude + collab 配置
   list)    # 列出 worktree
   clean)   # 清理 worktree
   resume)  # 进入已有 worktree
   uninstall) # 卸载
 esac
+```
+
+### Shell 兼容性
+
+- 脚本使用 `#!/usr/bin/env bash`，在 bash 和 zsh 下都能运行
+- 避免 bash-only 或 zsh-only 语法
+- 测试环境：bash 4+, zsh 5+
+
+### 自动补全
+
+**Bash 补全** (`~/.local/share/bash-completion/completions/freecc` 或 source)：
+
+```bash
+_freecc() {
+    local cur="${COMP_WORDS[COMP_CWORD]}"
+    local commands="solo collab list clean resume uninstall"
+    local options="--worktree --branch --name --base --all"
+    
+    if [[ ${COMP_CWORD} -eq 1 ]]; then
+        COMPREPLY=($(compgen -W "$commands" -- "$cur"))
+    else
+        COMPREPLY=($(compgen -W "$options" -- "$cur"))
+    fi
+}
+complete -F _freecc freecc
+```
+
+**Zsh 补全** (`~/.zfunc/_freecc` 或 fpath)：
+
+```zsh
+#compdef freecc
+
+_freecc() {
+    local -a commands options
+    commands=(
+        'solo:个人项目，全自动模式'
+        'collab:合作项目，禁止 push'
+        'list:列出 worktree'
+        'clean:清理 worktree'
+        'resume:恢复 worktree 工作'
+        'uninstall:卸载 freecc'
+    )
+    options=(
+        '--worktree:使用 worktree 隔离'
+        '--branch:使用 branch 隔离'
+        '--name:指定名称'
+        '--base:基于哪个分支'
+        '--all:清理所有'
+    )
+    
+    if (( CURRENT == 2 )); then
+        _describe 'command' commands
+    else
+        _describe 'option' options
+    fi
+}
+
+_freecc "$@"
 ```
 
 ---

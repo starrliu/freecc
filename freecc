@@ -22,6 +22,73 @@ else
     RED='' GREEN='' YELLOW='' BLUE='' NC=''
 fi
 
+# Parse freecc-specific arguments, separating them from claude arguments
+# Sets: USE_WORKTREE, USE_BRANCH, WORKTREE_NAME, BASE_BRANCH, CLAUDE_ARGS
+parse_freecc_args() {
+    USE_WORKTREE=false
+    USE_BRANCH=false
+    WORKTREE_NAME=""
+    BASE_BRANCH=""
+    CLAUDE_ARGS=()
+
+    local parsing_freecc=true
+
+    while [[ $# -gt 0 ]]; do
+        if [[ "$parsing_freecc" == true ]]; then
+            case "$1" in
+                --)
+                    parsing_freecc=false
+                    shift
+                    ;;
+                --worktree)
+                    USE_WORKTREE=true
+                    shift
+                    ;;
+                --branch)
+                    USE_BRANCH=true
+                    shift
+                    ;;
+                --name)
+                    if [[ -z "${2:-}" ]]; then
+                        echo -e "${RED}Error: --name requires a value${NC}" >&2
+                        exit 1
+                    fi
+                    WORKTREE_NAME="$2"
+                    shift 2
+                    ;;
+                --base)
+                    if [[ -z "${2:-}" ]]; then
+                        echo -e "${RED}Error: --base requires a value${NC}" >&2
+                        exit 1
+                    fi
+                    BASE_BRANCH="$2"
+                    shift 2
+                    ;;
+                -*)
+                    # Looks like a claude arg, stop parsing freecc args
+                    parsing_freecc=false
+                    CLAUDE_ARGS+=("$1")
+                    shift
+                    ;;
+                *)
+                    # Non-option argument, pass to claude
+                    parsing_freecc=false
+                    CLAUDE_ARGS+=("$1")
+                    shift
+                    ;;
+            esac
+        else
+            CLAUDE_ARGS+=("$1")
+            shift
+        fi
+    done
+}
+
+# Generate automatic name based on timestamp
+generate_name() {
+    date +"%m%d-%H%M"
+}
+
 usage() {
     cat << EOF
 freecc v${VERSION} - Free Claude CLI

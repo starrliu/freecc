@@ -10,6 +10,7 @@ set -euo pipefail
 
 VERSION="0.1.0"
 FREECC_CONFIG_DIR="${FREECC_CONFIG_DIR:-$HOME/.claude}"
+CURRENT_WORKTREE_NAME=""
 
 # Colors (disabled if not a terminal)
 if [[ -t 1 ]]; then
@@ -89,6 +90,82 @@ generate_name() {
     date +"%m%d-%H%M"
 }
 
+# Ensure .freecc directory exists and is in .gitignore
+ensure_freecc_dir() {
+    if [[ ! -d ".freecc/worktrees" ]]; then
+        mkdir -p ".freecc/worktrees"
+    fi
+
+    # Add to .gitignore if not already there
+    if [[ -f ".gitignore" ]]; then
+        if ! grep -q "^\.freecc/$" ".gitignore" 2>/dev/null; then
+            echo ".freecc/" >> ".gitignore"
+        fi
+    else
+        echo ".freecc/" > ".gitignore"
+    fi
+}
+
+# Setup worktree for isolation
+# Args: $1 = profile (solo/collab)
+setup_worktree() {
+    local profile="$1"
+    local name="${WORKTREE_NAME:-$(generate_name)}"
+    local base="${BASE_BRANCH:-HEAD}"
+    local worktree_path=".freecc/worktrees/$name"
+    local branch_name="freecc/$name"
+
+    # Check if we're in a git repo
+    if ! git rev-parse --git-dir > /dev/null 2>&1; then
+        echo -e "${RED}Error: Not in a git repository${NC}" >&2
+        exit 1
+    fi
+
+    ensure_freecc_dir
+
+    # Check if worktree already exists
+    if [[ -d "$worktree_path" ]]; then
+        echo -e "${RED}Error: Worktree '$name' already exists${NC}" >&2
+        echo "Use 'freecc resume $name' to continue, or 'freecc clean $name' to remove it." >&2
+        exit 1
+    fi
+
+    # Create worktree
+    echo -e "${BLUE}📁 Creating worktree: $worktree_path${NC}"
+    echo -e "${BLUE}🌿 Branch: $branch_name${NC}"
+
+    git worktree add "$worktree_path" -b "$branch_name" "$base"
+
+    # Change to worktree directory
+    cd "$worktree_path"
+
+    CURRENT_WORKTREE_NAME="$name"
+}
+
+# Setup branch only (no worktree)
+# Args: $1 = profile (solo/collab)
+setup_branch() {
+    local profile="$1"
+    local name="${WORKTREE_NAME:-$(generate_name)}"
+    local base="${BASE_BRANCH:-HEAD}"
+    local branch_name="freecc/$name"
+
+    # Check if we're in a git repo
+    if ! git rev-parse --git-dir > /dev/null 2>&1; then
+        echo -e "${RED}Error: Not in a git repository${NC}" >&2
+        exit 1
+    fi
+
+    # Check if branch already exists
+    if git show-ref --verify --quiet "refs/heads/$branch_name"; then
+        echo -e "${RED}Error: Branch '$branch_name' already exists${NC}" >&2
+        exit 1
+    fi
+
+    echo -e "${BLUE}🌿 Creating branch: $branch_name${NC}"
+    git checkout -b "$branch_name" "$base"
+}
+
 usage() {
     cat << EOF
 freecc v${VERSION} - Free Claude CLI
@@ -165,7 +242,33 @@ main() {
 }
 
 # Placeholder functions - will be implemented in subsequent tasks
-cmd_solo() { echo "solo: not yet implemented"; }
+cmd_solo() {
+    parse_freecc_args "$@"
+
+    local config_file="${FREECC_CONFIG_DIR}/freecc-solo.json"
+
+    if [[ ! -f "$config_file" ]]; then
+        echo -e "${RED}Error: Solo config not found at $config_file${NC}" >&2
+        echo "Run 'freecc' from the installation directory or reinstall." >&2
+        exit 1
+    fi
+
+    # Handle worktree/branch if requested
+    if [[ "$USE_WORKTREE" == true ]]; then
+        setup_worktree "solo"
+        # After worktree setup, we're in the worktree directory
+    elif [[ "$USE_BRANCH" == true ]]; then
+        setup_branch "solo"
+    fi
+
+    echo -e "${GREEN}🚀 Solo 模式${NC}"
+    echo -e "${BLUE}⚡ 全自动执行，包括 push${NC}"
+    echo -e "${BLUE}🔒 Sandbox 已启用${NC}"
+    echo ""
+
+    # Run claude with solo config
+    exec claude --settings "$config_file" "${CLAUDE_ARGS[@]}"
+}
 cmd_collab() { echo "collab: not yet implemented"; }
 cmd_list() { echo "list: not yet implemented"; }
 cmd_clean() { echo "clean: not yet implemented"; }

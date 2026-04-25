@@ -163,17 +163,43 @@ freecc uninstall              # 卸载 freecc
 
 ### freecc-collab.json
 
-与 solo 相同，但增加：
+与 solo 相同，但额外禁止 `git push`。完整配置：
 
 ```json
 {
   "permissions": {
     "deny": [
-      "Bash(git push *)"
+      "Bash(rm -rf .)",
+      "Bash(rm -rf *)",
+      "Bash(rm *.git*)",
+      "Bash(rm -rf *.git*)",
+      "Bash(git reset --hard*)",
+      "Bash(git checkout -- .)",
+      "Bash(git clean -fd*)",
+      "Bash(git branch -D *)",
+      "Bash(git push *)",
+      "Bash(git filter-branch*)",
+      "Edit(.env)",
+      "Edit(.env.*)",
+      "Edit(*.pem)",
+      "Edit(*.key)",
+      "Read(//*/.ssh/**)",
+      "Read(//*/.aws/**)",
+      "Read(//*/.gnupg/**)"
     ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "filesystem": {
+      "denyRead": ["~/"],
+      "allowRead": ["."]
+    }
   }
 }
 ```
+
+**与 solo 的区别**：`Bash(git push *)` 在 collab 中被禁止，`Bash(git push --force*)` 和 `Bash(git push * --force*)` 在 solo 中已禁止所以 collab 中省略。
 
 ---
 
@@ -232,11 +258,11 @@ $ freecc clean feat-auth
 ### 安装
 
 ```bash
-# 方式 1：直接下载
-curl -fsSL https://raw.githubusercontent.com/xxx/freecc/main/install.sh | bash
+# 方式 1：直接下载（替换 <username> 为实际 GitHub 用户名）
+curl -fsSL https://raw.githubusercontent.com/<username>/freecc/main/install.sh | bash
 
 # 方式 2：手动
-git clone https://github.com/xxx/freecc.git
+git clone https://github.com/<username>/freecc.git
 cd freecc
 ./install.sh
 ```
